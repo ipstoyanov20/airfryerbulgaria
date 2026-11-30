@@ -13,7 +13,9 @@ npm run dev
 | --- | --- |
 | Card (Stripe Checkout) | `app/api/checkout/route.ts` → `app/success/page.tsx` |
 | Stripe webhook | `app/api/webhooks/stripe/route.ts` |
-| Econt delivery iframe + COD label | `app/checkout/page.tsx` → `app/api/econt/order/route.ts`, `lib/econt.ts` |
+| Econt delivery form + COD order → "Достави с Еконт" shop panel | `app/checkout/page.tsx` → `app/api/econt/order/route.ts`, `lib/econt.ts` |
+
+Cash-on-delivery orders show up in the shop panel at delivery.econt.com (Моите магазини → the shop), where the waybill is created.
 
 Both API routes re-price the cart from `lib/products.ts` on the server — the browser only sends product ids and quantities.
 

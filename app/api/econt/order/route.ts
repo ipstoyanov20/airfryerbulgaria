@@ -1,20 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { econtConfig } from '@/lib/econt';
+import { econtConfig, isEcontConfigured } from '@/lib/econt';
 import { priceCart } from '@/lib/cart-pricing';
 
-interface EcontError {
-  message?: string;
-  innerErrors?: EcontError[];
-}
-
-/** Econt nests the useful message inside innerErrors; flatten them into one string. */
-function econtErrorMessage(err: EcontError | string | undefined): string {
-  if (!err) return '';
-  if (typeof err === 'string') return err.trim();
-  return [err.message?.trim(), ...(err.innerErrors ?? []).map(econtErrorMessage)].filter(Boolean).join(' · ');
-}
-
 interface CustomerInfo {
+  /** Customer info id returned by the Econt delivery form; links the order to the address picked there. */
+  id?: string;
   name?: string;
   phone?: string;
   email?: string;
@@ -24,11 +14,16 @@ interface CustomerInfo {
   officeCode?: string;
 }
 
+/** Sends a cash-on-delivery order to the "Достави с Еконт" shop panel (same request as Econt's WooCommerce plugin). */
 export async function POST(request: NextRequest) {
   try {
+    if (!isEcontConfigured) {
+      return NextResponse.json({ error: 'Доставката с Еконт все още не е конфигурирана.' }, { status: 503 });
+    }
+
     const body = await request.json();
     const customerInfo: CustomerInfo = body.customerInfo ?? {};
-    const { lines, total, weight } = priceCart(body.items);
+    const { lines } = priceCart(body.items);
 
     if (!customerInfo.name || !customerInfo.phone || !customerInfo.cityName) {
       return NextResponse.json({ error: 'Липсват данни за доставка.' }, { status: 400 });
@@ -38,72 +33,59 @@ export async function POST(request: NextRequest) {
     }
 
     const orderNumber = `AFB-${Date.now()}`;
-    const packCount = lines.reduce((acc, l) => acc + l.quantity, 0);
-    const { sender } = econtConfig;
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).replace(/\/$/, '');
+    const itemName = (l: (typeof lines)[number]) =>
+      `${l.product.name} ${l.product.capacity}${l.color ? ` · ${l.color}` : ''}`;
 
-    const econtPayload = {
-      label: {
-        senderClient: {
-          ...(econtConfig.shopId ? { id: econtConfig.shopId } : {}),
-          name: sender.name,
-          phones: [sender.phone],
-        },
-        senderAddress: {
-          city: { country: { code3: 'BGR' }, name: sender.city, postCode: sender.postCode },
-          street: sender.street,
-          num: sender.num,
-        },
-        receiverClient: {
-          name: customerInfo.name,
-          phones: [customerInfo.phone],
-          email: customerInfo.email,
-        },
-        receiverAddress: {
-          city: { country: { code3: 'BGR' }, name: customerInfo.cityName, postCode: customerInfo.postCode },
-          ...(!customerInfo.officeCode ? { street: customerInfo.address || '' } : {}),
-        },
-        ...(customerInfo.officeCode ? { receiverOfficeCode: customerInfo.officeCode } : {}),
-        packCount,
-        shipmentType: 'PACK',
-        weight,
-        shipmentDescription: `Поръчка #${orderNumber}: ` + lines.map((l) => l.product.name).join(', '),
-        orderNumber,
-        sendDate: new Date().toISOString().split('T')[0],
-        services: {
-          cd: total.toFixed(2),
-          cd_currency: econtConfig.currency,
-          sms_notification: 1,
-        },
-        payAfterAccept: 1,
-        paymentReceiverMethod: 'cash',
+    const order = {
+      id: '',
+      orderNumber,
+      status: '',
+      orderTime: '',
+      cod: true,
+      partialDelivery: '',
+      currency: econtConfig.currency,
+      shipmentDescription: `Поръчка #${orderNumber}: ${lines.map(itemName).join(', ')}`.slice(0, 255),
+      shipmentNumber: '',
+      customerInfo: {
+        id: customerInfo.id ?? '',
+        name: customerInfo.name,
+        face: '',
+        phone: customerInfo.phone,
+        email: customerInfo.email ?? '',
+        countryCode: 'BG',
+        cityName: customerInfo.cityName,
+        postCode: customerInfo.postCode ?? '',
+        officeCode: customerInfo.officeCode ?? '',
+        zipCode: '',
+        address: customerInfo.officeCode ? '' : customerInfo.address ?? '',
+        priorityFrom: '',
+        priorityTo: '',
       },
-      mode: 'create',
+      items: lines.map((l) => ({
+        name: itemName(l),
+        SKU: l.product.id,
+        URL: `${appUrl}/product/${l.product.id}`,
+        count: l.quantity,
+        hideCount: '',
+        totalPrice: Math.round(l.product.price * l.quantity * 100) / 100,
+        totalWeight: Math.round(l.product.weight * l.quantity * 100) / 100,
+      })),
     };
 
-    const response = await fetch(econtConfig.apiUrl, {
+    const response = await fetch(`${econtConfig.serviceUrl}/services/OrdersService.updateOrder.json`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: econtConfig.auth },
-      body: JSON.stringify(econtPayload),
+      headers: { 'Content-Type': 'application/json', Authorization: econtConfig.privateKey },
+      body: JSON.stringify(order),
     });
 
-    const responseText = await response.text();
-    if (!response.headers.get('content-type')?.includes('application/json')) {
-      throw new Error('Invalid response from Econt API');
-    }
-    const data = JSON.parse(responseText);
-
-    if (!response.ok || data.error) {
-      // On failure Econt returns the error object at the root (HTTP 517), not under `error`.
-      throw new Error(econtErrorMessage(data.error ?? (data.type ? data : undefined)) || 'Failed to create Econt label');
+    const data = await response.json().catch(() => null);
+    // Econt reports failures (HTTP 517) as an object with a non-empty `type` and a `message`.
+    if (!response.ok || !data || data.type) {
+      throw new Error(data?.message || `Econt returned HTTP ${response.status}`);
     }
 
-    const waybillNumber = data.label?.shipmentNumber || data.shipmentNumber;
-
-    return NextResponse.json({
-      success: true,
-      id: orderNumber,
-      waybillNumber,
-    });
+    return NextResponse.json({ success: true, id: orderNumber });
   } catch (error) {
     console.error('Econt route error:', error);
     return NextResponse.json(

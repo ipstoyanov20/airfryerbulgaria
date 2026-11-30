@@ -25,7 +25,7 @@ interface EcontDeliveryData {
   shipping_price_currency?: string;
 }
 
-const econtCalcUrl = process.env.NEXT_PUBLIC_ECONT_SHIPPMENT_CALC_URL || 'https://deliver.econt.com/delivery';
+const econtCalcUrl = process.env.NEXT_PUBLIC_ECONT_SHIPPMENT_CALC_URL || 'https://delivery.econt.com/customer_info.php';
 const econtShopId = process.env.NEXT_PUBLIC_ECONT_SHOP_ID || '';
 const econtCurrency = process.env.NEXT_PUBLIC_ECONT_CURRENCY || 'EUR';
 const econtOrigin = new URL(econtCalcUrl).origin;
@@ -71,6 +71,7 @@ export default function CheckoutPage() {
           body: JSON.stringify({
             items: cartPayload,
             customerInfo: {
+              id: econtData.id,
               name: econtData.name || econtData.face,
               phone: econtData.phone,
               email: econtData['e-mail'] || econtData.email || '',
