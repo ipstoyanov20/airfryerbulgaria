@@ -26,7 +26,8 @@ interface EcontDeliveryData {
 }
 
 const econtCalcUrl = process.env.NEXT_PUBLIC_ECONT_SHIPPMENT_CALC_URL || 'https://delivery.econt.com/customer_info.php';
-const econtShopId = process.env.NEXT_PUBLIC_ECONT_SHOP_ID || '';
+// Public shop id from delivery.econt.com (visible in the form URL anyway), so it lives in code.
+const econtShopId = process.env.NEXT_PUBLIC_ECONT_SHOP_ID || '8665463';
 const econtCurrency = process.env.NEXT_PUBLIC_ECONT_CURRENCY || 'EUR';
 const econtOrigin = new URL(econtCalcUrl).origin;
 
