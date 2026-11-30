@@ -22,3 +22,5 @@ Local webhook testing:
 ```bash
 stripe listen --forward-to localhost:3000/api/webhooks/stripe
 ```
+
+Changing environment variables in Vercel only takes effect after a new deployment (push to `main` or Redeploy).
